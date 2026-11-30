@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] – 2026-11-30
+
+Packaging-only release. The behaviour of the app does not change.
+
+### Added
+
+- **AppImage** for x86_64 Linux (glibc 2.39 or newer), attached to the GitHub
+  release together with a `SHA256SUMS` file. Qt, GStreamer and the GStreamer
+  plugins are bundled; audio goes through the PulseAudio, PipeWire or ALSA of
+  the host.
+- `packaging/appimage/build-appimage.sh` (build with pinned, checksum-checked
+  linuxdeploy tools) and `packaging/appimage/smoke-test.sh` (timed offscreen
+  start and bundle checks).
+- Release workflow (`.github/workflows/release.yml`): a pushed `v*` tag builds,
+  tests and smoke-tests the AppImage on ubuntu-24.04 and publishes it.
+
 ## [0.1.1] – 2026-10-06
 
 ### Changed

@@ -5,7 +5,7 @@ music station unattended: automatic scheduling, beat-aware crossfading,
 a cart wall for jingles and sweepers, broadcast clock wheels, a mastering
 chain, and direct Icecast streaming.
 
-> Version 0.1.1. See [CHANGELOG.md](CHANGELOG.md).
+> Version 0.1.2. See [CHANGELOG.md](CHANGELOG.md).
 
 ![RadioStation](docs/screenshot.png)
 
@@ -35,6 +35,39 @@ chain, and direct Icecast streaming.
 
 A batch **library cleanup** toolkit (tagging, dedup, normalisation) lives in
 [`tools/library_cleanup/`](tools/library_cleanup/) as a separate Python CLI/TUI.
+
+## Download (AppImage)
+
+Each [GitHub release](https://github.com/AndSni/RadioStation/releases) has a
+ready-to-run AppImage for x86_64 Linux:
+`RadioStation-<version>-x86_64.AppImage`.
+
+```sh
+chmod +x RadioStation-0.1.2-x86_64.AppImage
+./RadioStation-0.1.2-x86_64.AppImage
+```
+
+- **Requirements**: x86_64 Linux with glibc 2.39 or newer (for example
+  Ubuntu 24.04+, Debian 13+, Fedora 40+).
+- **Audio**: the AppImage does not contain audio-system libraries. Audio goes
+  through the PulseAudio, PipeWire or ALSA of your system.
+- **FUSE**: the AppImage needs `libfuse2` (on Ubuntu 24.04:
+  `sudo apt install libfuse2t64`). Without FUSE, start it with
+  `./RadioStation-0.1.2-x86_64.AppImage --appimage-extract-and-run`.
+- **Integrity**: download `SHA256SUMS` from the same release and check the
+  file. The AppImage has no signature; `SHA256SUMS` is the integrity check.
+
+  ```sh
+  sha256sum -c SHA256SUMS
+  ```
+
+- Qt, GStreamer and their plugins are inside the AppImage. GStreamer uses its
+  own plugin registry in `~/.cache/radiostation/`, so plugins of the system
+  do not mix with the bundled plugins.
+
+To build the AppImage yourself, run `packaging/appimage/build-appimage.sh`
+(see the comments in the script). An AppImage runs only on systems with the
+glibc version of the build system or newer.
 
 ## Building
 
@@ -106,6 +139,7 @@ XDG locations.
 | `src/app` | `main.cpp` entry point |
 | `tests/` | QtTest suites, mirroring `src/` |
 | `tools/library_cleanup` | standalone Python library-maintenance toolkit |
+| `packaging/appimage` | AppImage build script, smoke test and AppRun hook |
 
 ## License
 
