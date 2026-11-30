@@ -366,7 +366,15 @@ done
 for l in "${AUDIO_LIBS[@]}"; do
     find "$APPDIR/usr/lib" -name "$l*" -print -delete
 done
-leftover="$(find "$APPDIR" \( -name 'libpulse*' -o -name 'libasound*' -o -name 'libjack*' \
+# On Debian and Ubuntu, linuxdeploy also copies the copyright files of each
+# library to usr/share/doc/<package>. Remove those of the removed libraries.
+if [[ -d "$APPDIR/usr/share/doc" ]]; then
+    find "$APPDIR/usr/share/doc" -mindepth 1 -maxdepth 1 -type d \
+        \( -name 'libpulse*' -o -name 'libasound*' -o -name 'libjack*' \
+        -o -name 'libpipewire*' -o -name 'libsndfile*' \) -print -exec rm -rf -- {} +
+fi
+leftover="$(find "$APPDIR" -path "$APPDIR/usr/share/doc" -prune -o \
+    \( -name 'libpulse*' -o -name 'libasound*' -o -name 'libjack*' \
     -o -name 'libpipewire*' -o -name 'libsndfile*' \) -print)"
 [[ -z "$leftover" ]] || die "host audio libraries in the AppDir: $leftover"
 
