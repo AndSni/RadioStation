@@ -1,0 +1,191 @@
+name: Release
+
+# Builds the AppImage on ubuntu-24.04 (glibc 2.39 floor) and publishes it with
+# a SHA256SUMS file on the GitHub release of the tag.
+#
+# - Push a tag "v*" to run it.
+# - Or run it by hand (workflow_dispatch) with an existing tag.
+#
+# Two jobs: "build" has read-only access and makes the files; "publish" has
+# write access and only uploads the files that "build" made.
+# All actions are pinned to full commit SHAs.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and release (for example v0.1.2)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # Pass the tag to the scripts only through this variable, never as
+  # ${{ }} inside a run: script (script injection).
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check the tag name
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Tag must look like v1.2.3"
+            exit 1
+          fi
+          echo "RELEASE_VERSION=${RELEASE_TAG#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - name: Check that the tag matches the project version
+        run: |
+          project_version="$(sed -n 's/^project(RadioStation VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          if [[ "$project_version" != "$RELEASE_VERSION" ]]; then
+            echo "::error::CMakeLists.txt has version '$project_version', the tag has '$RELEASE_VERSION'"
+            exit 1
+          fi
+
+      # Same Qt version as ci.yml (ubuntu-24.04's distro Qt is 6.4, too old).
+      # No Qt cache here: a release build does not share a cache with other
+      # workflows. Note: '6.11.*' takes the newest 6.11 patch release.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.11.*'
+          cache: false
+
+      # The ci.yml packages, plus the GStreamer base plugins, "file" (used by
+      # the gstreamer plugin of linuxdeploy) and the xcb libraries of libqxcb.
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+            libtag1-dev \
+            libgl1 libegl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 \
+            libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-util1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libfontconfig1 libfreetype6 libdbus-1-3 \
+            file
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        # Same retry rule as ci.yml for the timing-sensitive audio tests.
+        run: ctest --test-dir build --output-on-failure --repeat until-pass:3
+
+      - name: Cache the linuxdeploy tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/radiostation-appimage-tools
+          key: appimage-tools-${{ runner.os }}-${{ hashFiles('packaging/appimage/build-appimage.sh') }}
+
+      - name: Build the AppImage
+        run: QMAKE="$QT_ROOT_DIR/bin/qmake" OUT_DIR="$PWD/dist" packaging/appimage/build-appimage.sh
+
+      - name: Smoke-test the AppImage
+        run: packaging/appimage/smoke-test.sh "dist/RadioStation-$RELEASE_VERSION-x86_64.AppImage"
+
+      - name: Write SHA256SUMS and add the release notes
+        run: |
+          cd dist
+          sha256sum "RadioStation-$RELEASE_VERSION-x86_64.AppImage" > SHA256SUMS
+          cat SHA256SUMS
+          notes="../docs/release-notes-$RELEASE_TAG.md"
+          if [[ -f "$notes" ]]; then
+            cp "$notes" release-notes.md
+          fi
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+
+      - name: Publish the release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Tag must look like v1.2.3"
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          appimage="RadioStation-$version-x86_64.AppImage"
+          sha256sum -c SHA256SUMS
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            existing="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+            for f in "$appimage" SHA256SUMS; do
+              if grep -qxF "$f" <<<"$existing"; then
+                if [[ "$is_draft" == "true" ]]; then
+                  # A draft from a failed earlier run: nobody saw it, so
+                  # replace its old file.
+                  gh release delete-asset "$RELEASE_TAG" "$f" --yes
+                else
+                  # Do not replace a published file without a person's decision.
+                  echo "::error::Release $RELEASE_TAG already has '$f'. Delete that asset by hand if you want to replace it."
+                  exit 1
+                fi
+              fi
+            done
+            gh release upload "$RELEASE_TAG" "$appimage" SHA256SUMS
+            if [[ "$is_draft" == "true" ]]; then
+              gh release edit "$RELEASE_TAG" --draft=false
+            fi
+          else
+            if [[ -f release-notes.md ]]; then
+              notes_args=(--notes-file release-notes.md)
+            else
+              notes_args=(--generate-notes)
+            fi
+            # Make a draft first, so that nobody sees a release without files.
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "RadioStation $version" "${notes_args[@]}"
+            gh release upload "$RELEASE_TAG" "$appimage" SHA256SUMS
+            gh release edit "$RELEASE_TAG" --draft=false
+          fi

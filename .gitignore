@@ -6,6 +6,14 @@ build-release/
 *.so
 compile_commands.json
 
+# AppImage packaging output (packaging/appimage/build-appimage.sh)
+build-appimage/
+AppDir/
+squashfs-root/
+*.AppImage
+*.AppImage.zsync
+SHA256SUMS
+
 # Editor / IDE / tooling
 .claude/
 .vscode/
